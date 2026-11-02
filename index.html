@@ -146,7 +146,7 @@ button,.bl-item,[role=button]{touch-action:manipulation;}
 .fxsw button.on{box-shadow:0 0 0 2px rgba(16,34,41,1),0 0 0 4px var(--accSoft);}
 .modal #fxBar{display:flex;}
 .fxcurve{display:block;width:min(100%,280px,40vh);aspect-ratio:1;align-self:center;touch-action:none;flex:none;}
-.hideui .bar,.hideui .pop,.hideui .mirror{display:none!important;}
+.hideui .bar,.hideui .pop{display:none!important;}
 .hideui #side>:not(#tBrush):not(#tEraser):not(#sUndo):not(#sRedo):not(.hr){display:none!important;}
 #showUi{position:absolute;z-index:6;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:var(--sh);display:grid;place-items:center;}
 #showUi svg{width:22px;height:22px;}
@@ -502,6 +502,7 @@ a.btn{text-decoration:none;color:inherit;}
 
   <input type="file" id="layerFile" accept="image/*" hidden>
   <input type="file" id="photoFile" accept="image/*" hidden>
+  <input type="file" id="projFile" hidden>
 
   
   <section id="gallery" aria-label="Gallery">
@@ -916,6 +917,7 @@ class DocModel {
 
   renumber() {
     let k = 0; for (const l of this.layers) if (/^Layer \d+$/.test(l.name)) l.name = 'Layer ' + (++k);
+    let a = 0; for (const l of this.layers) if (/^Material( \d+)?$/.test(l.name)) l.name = 'Material' + (++a > 1 ? ' ' + a : '');
   }
   render(L) {
     const c = L.ctx; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
@@ -3309,7 +3311,7 @@ const Pad = {
     const d = this.doc; if (!file || this.full()) return;
     let src; try { src = await blobToDrawable(file); } catch (e) { toast('That file could not be opened. Try a PNG or JPG image.'); return; }
     if (d !== this.doc) return;
-    const L = d.newLayer(String(file.name || 'Image').replace(/\.[^.]+$/, '').slice(0, 40) || 'Image');
+    const L = d.newLayer('Material');
     const b = mkCanvas(d.w, d.h), x = b.getContext('2d');
     x.imageSmoothingQuality = 'high';
 
@@ -3317,7 +3319,7 @@ const Pad = {
     x.drawImage(src, (d.w - w) / 2, (d.h - h) / 2, w, h);
     b._shared = true; L.base = b; d.render(L);
     const prev = d.active, at = d.idx(d.active) + 1;
-    this.entry('Image layer', () => { d.layers.splice(at, 0, L); d.active = L.id; }, () => { const i = d.idx(L.id); if (i >= 0) d.layers.splice(i, 1); d.active = d.byId(prev) ? prev : d.layers[Math.max(0, i - 1)].id; }, true);
+    const names = d.names(); this.entry('Image layer', () => { d.layers.splice(at, 0, L); d.active = L.id; d.renumber(); }, () => { const i = d.idx(L.id); if (i >= 0) d.layers.splice(i, 1); d.active = d.byId(prev) ? prev : d.layers[Math.max(0, i - 1)].id; d.setNames(names); }, true);
 
     openSheet(`<h2>Extract the outline?</h2><p class="note">Turn “${esc(L.name)}” into line art you can draw over. You can set how much outline to keep next.</p>
       <div class="row"><button class="btn pri" id="ioYes">Yes</button><button class="btn" data-close id="ioNo">No</button></div>`, s => {
@@ -4231,7 +4233,7 @@ const Exporter = {
 };
 
 const SettingsPanel = {
-  len: store.get('tlLen', 60), view: store.get('tlView', 'close'), ui: store.get('tlUi', true) !== false,
+  len: store.get('tlLen', 60), view: store.get('tlView', 'close'), ui: store.get('tlUi', true) !== false, mirTl: store.get('tlMir', false),
   render() {
     const d = Pad.doc, n = TL.count();
     $('#pSettingsBody').innerHTML = `<div class="ph"><h3>Settings</h3><button class="x" data-close aria-label="Close">${icon('close')}</button></div>
@@ -4241,6 +4243,7 @@ const SettingsPanel = {
       <div class="seg" id="sView"><button data-view="close" class="${this.view === 'close' ? 'on' : ''}">Close-up</button><button data-view="fixed" class="${this.view === 'fixed' ? 'on' : ''}">Fixed</button></div>
       <p class="note">${this.view === 'close' ? 'Close-up follows your pen and zooms in on each stroke, then shows the whole drawing at the end.' : 'Fixed shows the whole canvas the entire time.'} ${n ? n + ' steps recorded so far.' : 'Nothing recorded yet for this drawing.'}</p>
       <label class="tog" for="sTlUi"><span>Show the app's buttons<small>A small bar in the video that lights up Brush, Eraser, Undo, Redo and Layers as you used them (Close-up and Fixed)</small></span><input type="checkbox" id="sTlUi" ${this.ui ? 'checked' : ''}><span class="sw"></span></label>
+      <label class="tog" for="sTlMir"><span>Show the flip window<small>The video shows the flip window where you had it, flipped and zoomed the way you set it while drawing</small></span><input type="checkbox" id="sTlMir" ${this.mirTl ? 'checked' : ''}><span class="sw"></span></label>
       <button class="btn pri" id="sMake"${n ? '' : ' disabled'}>${icon('film')}Make timelapse video</button>
       <button class="mi" data-s="recover"${n ? '' : ' disabled'}>${icon('undo')}<span>Recover from timelapse<small>If this drawing got damaged, rebuild it as it was at any moment, as a new drawing</small></span></button>
       <div class="lbl">Drawing</div>
@@ -4256,6 +4259,7 @@ const SettingsPanel = {
       <button class="mi" data-s="fit">${icon('fit')}<span>Fit to screen</span></button>
       <button class="mi" data-s="png">${icon('save')}<span>Save as PNG<small>${d.bg ? 'With the background' : 'This drawing has a see-through background'}</small></span></button>
       <button class="mi" data-s="tpng">${icon('save')}<span>Save as transparent PNG<small>Without the background</small></span></button>
+      <button class="mi" data-s="prima">${icon('folder')}<span>Save project file<small>All layers and the timelapse in one .prima file, to share to Drive or Files</small></span></button>
       <button class="mi" data-s="jpg">${icon('save')}<span>Save as JPG<small>Smaller file, always with a background</small></span></button>
       <div class="lbl">Help</div>
       <button class="mi" data-s="help">${icon('help')}<span>Gestures and tips</span></button>`;
@@ -4277,10 +4281,12 @@ const SettingsPanel = {
       if (s.dataset.s === 'recover') { UI.closeAll(); TL.recover(); return; }
       if (s.dataset.s === 'png') { UI.closeAll(); Exporter.png(); }
       if (s.dataset.s === 'tpng') { UI.closeAll(); Exporter.tpng(); }
+      if (s.dataset.s === 'prima') { UI.closeAll(); Gallery.saveProject(Pad.docId); }
     });
     body.addEventListener('change', e => {
       if (e.target.id === 'sTl') { TL.setEnabled(e.target.checked); this.render(); }
       if (e.target.id === 'sTlUi') { this.ui = e.target.checked; store.set('tlUi', this.ui); }
+      if (e.target.id === 'sTlMir') { this.mirTl = e.target.checked; store.set('tlMir', this.mirTl); }
       if (e.target.id === 'sGrid') { WS.set(undefined, e.target.checked); }
       if (e.target.id === 'sFinger') { Pad.fingerDraw = e.target.checked; store.set('fingerDraw', Pad.fingerDraw); }
       if (e.target.id === 'sLock') { Pad.lockView = e.target.checked; store.set('lockView', Pad.lockView); }
@@ -4352,6 +4358,19 @@ let COMPOSE_N = 1e6;
 const fmtWhen = t => new Date(t || Date.now()).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const DAY = 864e5, TRASH_DAYS = 30;
 
+function stripPrivEvents(events, pv) {
+  const out = []; let lastMeta = null;
+  const pubL = L => (L || []).filter(x => !pv.has(x.id)), pubA = a => (a != null && pv.has(a) ? null : a);
+  for (const e of events) {
+    if (e.l != null && pv.has(e.l)) continue;
+    if (e.k === 'init') { const c = Object.assign({}, e, { c: (e.c || []).filter(x => !pv.has(x.l)), L: pubL(e.L), a: pubA(e.a) }); lastMeta = JSON.stringify([c.L, c.bg]); out.push(c); continue; }
+    if (e.k === 'meta') { const c = Object.assign({}, e, { L: pubL(e.L), a: pubA(e.a) }), key = JSON.stringify([c.L, c.bg]); if (key === lastMeta) continue; lastMeta = key; out.push(c); continue; }
+    if (e.k === 'ui' && e.ac != null && pv.has(e.ac)) { out.push(Object.assign({}, e, { ac: null })); continue; }
+    out.push(e);
+  }
+  return out;
+}
+
 const SIZES = [['Portrait 3:4', 1536, 2048], ['Landscape 4:3', 2048, 1536], ['Square', 2048, 2048], ['A4 portrait', 2100, 2970], ['A4 landscape', 2970, 2100], ['Wide 16:9', 2560, 1440], ['Tall 9:16', 1440, 2560]];
 const Gallery = {
   items: null, folders: null, folder: null, urls: [], drag: null, dragT: 0,
@@ -4404,6 +4423,7 @@ const Gallery = {
   bind() {
     $('#gNew').addEventListener('click', () => this.newDialog());
     $('#gFolder').addEventListener('click', () => this.newFolder());
+    $('#projFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) this.importProject(f); });
     $('#photoFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; const o = this._nd || {}; this._nd = null; if (f) this.fromPhoto(f, o.name, o.priv); });
     $('#gGrid').addEventListener('click', e => {
       if (Date.now() - this.dragT < 450) { e.preventDefault(); return; }
@@ -4518,6 +4538,7 @@ const Gallery = {
     openSheet(`<h2>New drawing</h2>
       <input class="txt" id="ndName" maxlength="40" value="Drawing ${n}" aria-label="Name">
       <button class="mi" id="ndPhoto">${icon('imgAdd')}<span>Start from a photo<small>Pick a photo: the canvas takes its shape and the photo becomes the bottom layer</small></span></button>
+      <button class="mi" id="ndProj">${icon('folder')}<span>Open a project file<small>A .prima file you saved, with all its layers and timelapse</small></span></button>
       <div class="lbl">Or a blank canvas</div>
       <div class="lbl">Size</div>
       <div class="opts">${sizes.map((s, i) => `<button class="opt${i ? '' : ' on'}" data-i="${i}"><b>${s[0]}</b><span>${s[1]} × ${s[2]}</span></button>`).join('')}<button class="opt" data-i="custom"><b>Custom</b><span>Your own size</span></button></div>
@@ -4530,6 +4551,7 @@ const Gallery = {
         s.querySelectorAll('.opt').forEach(x => x.classList.remove('on')); b.classList.add('on');
         const c = b.dataset.i === 'custom'; s.querySelector('#ndCustom').hidden = !c; pick = c ? null : sizes[+b.dataset.i];
       }));
+      s.querySelector('#ndProj').addEventListener('click', () => { $('#projFile').click(); closeSheet(); });
       s.querySelector('#ndPhoto').addEventListener('click', () => {
         const nm = (s.querySelector('#ndName').value || '').trim(), pv = s.querySelector('#ndPriv');
         this._nd = { name: nm === 'Drawing ' + n ? '' : nm, priv: !!(pv && pv.checked) }; $('#photoFile').click(); closeSheet();
@@ -4655,6 +4677,7 @@ const Gallery = {
       <button class="mi" data-p="jpg">${icon('save')}<span>JPG<small>Smaller file, always with a background</small></span></button>
       <button class="mi" data-p="tl"${hasTl ? '' : ' disabled'}>${icon('film')}<span>Timelapse video<small>${hasTl ? 'Length and view below' : 'Nothing recorded for this drawing'}</small></span></button>
       ${hasTl ? seg() : ''}
+      <button class="mi" data-p="prima">${icon('folder')}<span>Project file (.prima)<small>Everything: all layers and the timelapse. Share it to Drive or Files, and open it again in New drawing</small></span></button>
       <button class="btn" data-close>Close</button>`, s => {
       (async () => { const rec = await idb.get('doc:' + id), cv = s.querySelector('#pvCv'); if (!rec || !rec.L || !cv) return; const c = await this.composeRec(rec, 'own', this.noPriv(), 1100); cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); c.width = c.height = 0; })();
       s.addEventListener('click', async e => {
@@ -4664,6 +4687,7 @@ const Gallery = {
         const a = b.dataset.p;
         if (a === 'open') { closeSheet(); this.open(id); }
         else if (a === 'more') this.menu(id);
+        else if (a === 'prima') { closeSheet(); this.saveProject(id); }
         else if (a === 'tl') { closeSheet(); TL.exportDialog(P.len, P.view, P.ui, id, it.name); }
         else { closeSheet(); await this.saveAs(id, a); }
       });
@@ -4677,10 +4701,10 @@ const Gallery = {
     const nm = String(name || String(file.name || 'Photo').replace(/\.[^.]+$/, '')).trim().slice(0, 40) || 'Photo';
     await this.create(nm, w, h, '#ffffff');
     const d = Pad.doc; if (!d) return;
-    const L = d.newLayer('Photo');
+    const L = d.newLayer('Material');
     const b = mkCanvas(d.w, d.h), x = b.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, d.w, d.h); if (src.close) src.close();
     b._shared = true; L.base = b; d.render(L);
-    d.layers.unshift(L); Pad.R.invalidate(); Pad.after(); await Pad.saveNow(true);
+    d.layers.unshift(L); d.renumber(); Pad.R.invalidate(); Pad.after(); await Pad.saveNow(true);
     toast('The photo is the bottom layer. Draw on Layer 1 above it.', 4000);
   },
 
@@ -4736,6 +4760,69 @@ const Gallery = {
     });
   },
 
+  async projectBlob(id) {
+    const it = (await this.list()).find(m => m.id === id), rec = await idb.get('doc:' + id);
+    if (!it || !rec || !rec.L) return null;
+    const blobs = [], add = b => { if (!b) return null; blobs.push(b); return blobs.length - 1; };
+    const doc = Object.assign({}, rec, { L: rec.L.map(l => Object.assign({}, l, { png: add(l.png) })) });
+    const tlm = await idb.get('tlm:' + id), chunks = [], tlb = {};
+    if (tlm) {
+      for (let i = 0; i < tlm.chunks; i++) chunks.push((await idb.get('tl:' + id + ':' + i)) || []);
+      const pre = 'tlb:' + id + ':';
+      for (const k of await idb.keys(pre)) tlb[k.slice(pre.length)] = add(await idb.get(k));
+    }
+    const head = { magic: 'prima-project', v: 1, at: Date.now(), item: { name: it.name, w: rec.w, h: rec.h, bg: rec.bg }, doc, tl: tlm ? { m: tlm, chunks } : null, tlb,
+      sizes: blobs.map(b => b.size), types: blobs.map(b => b.type || 'image/png') };
+    const enc = new TextEncoder(), json = enc.encode(JSON.stringify(head)), len = new Uint8Array(4);
+    new DataView(len.buffer).setUint32(0, json.length);
+    return new Blob([enc.encode('PRIMA1\n'), len, json, ...blobs], { type: 'application/octet-stream' });
+  },
+  async saveProject(id) {
+    if (Pad.doc && Pad.docId === id) { Shapes.commit(); XF.finish(true); Wave.finish(true); await Pad.saveNow(true); }
+    const it = (await this.list()).find(m => m.id === id); if (!it) return;
+    toast('Packing the project file…', 8000);
+    const b = await this.projectBlob(id); if (!b) { toast('Nothing drawn yet.'); return; }
+    await saveFile(it.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) + '.prima', b, 'Project file');
+  },
+  async importProject(file) {
+    let head, blobs;
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      if (new TextDecoder().decode(buf.subarray(0, 7)) !== 'PRIMA1\n') throw new Error('not a project');
+      const n = new DataView(buf.buffer, buf.byteOffset).getUint32(7);
+      head = JSON.parse(new TextDecoder().decode(buf.subarray(11, 11 + n)));
+      if (head.magic !== 'prima-project' || !head.doc || !Array.isArray(head.doc.L)) throw new Error('not a project');
+      let off = 11 + n; blobs = head.sizes.map((s, i) => { const b = new Blob([buf.subarray(off, off + s)], { type: head.types[i] }); off += s; return b; });
+    } catch (e) { toast('That file is not a Prima Draw project file (.prima).', 4000); return; }
+    const canPriv = 'priv' in new Layer(0, '', 1, 1), id = rid(10);
+    const rec = Object.assign({}, head.doc, { L: head.doc.L.map(l => Object.assign({}, l, { png: l.png == null ? null : blobs[l.png] || null })) });
+    const pv = new Set();
+    if (!canPriv) {
+
+      for (const l of rec.L) if (l.pv) pv.add(l.id);
+      rec.L = rec.L.filter(l => !l.pv); rec.L.forEach(l => { delete l.pv; });
+      if (head.tl && Array.isArray(head.tl.m.pv)) head.tl.m.pv.forEach(x => pv.add(x));
+      if (!rec.L.length) rec.L.push({ id: rec.nid || 1, n: 'Layer 1', v: 1, o: 1, bm: 'normal', cl: 0, al: 0, png: null });
+      if (!rec.L.some(l => l.id === rec.a)) rec.a = rec.L[rec.L.length - 1].id;
+    }
+    await idb.set('doc:' + id, rec);
+    if (head.tl) {
+      let events = []; for (const c of head.tl.chunks) for (const e of c) events.push(e);
+      if (pv.size) events = stripPrivEvents(events, pv);
+      const used = new Set(); for (const e of events) { if (e.k === 'lc' && e.b != null) used.add(String(e.b)); if (e.k === 'init') for (const c of e.c || []) if (c.b != null) used.add(String(c.b)); }
+      const CH = TL.CH || 300, chunks = []; for (let i = 0; i < events.length; i += CH) chunks.push(events.slice(i, i + CH));
+      for (let i = 0; i < chunks.length; i++) await idb.set('tl:' + id + ':' + i, chunks[i]);
+      for (const k in head.tlb) if (used.has(k) && blobs[head.tlb[k]]) await idb.set('tlb:' + id + ':' + k, blobs[head.tlb[k]]);
+      const m = head.tl.m;
+      await idb.set('tlm:' + id, { n: events.length, chunks: chunks.length, blobN: m.blobN || 0, dirty: !events.length, pv: canPriv && Array.isArray(m.pv) ? m.pv : [] });
+    }
+    const c = await this.composeRec(rec, 'white', false, 420), tb = await canvasBlob(c, 'image/jpeg', 0.85); if (tb) await idb.set('thumb:' + id, tb);
+    const name = String(head.item && head.item.name || 'Drawing').slice(0, 40);
+    const it = { id, name, w: rec.w, h: rec.h, bg: rec.bg, t: Date.now() }; if (this.folder) it.folder = this.folder;
+    (await this.list()).push(it); await this.saveIndex(); await this.render();
+    toast('Opened “' + name + '” with all its layers and timelapse', 4000);
+  },
+
   async saveThumb(id, d) {
     const s = Math.min(1, 420 / Math.max(d.w, d.h)), c = mkCanvas(Math.max(1, Math.round(d.w * s)), Math.max(1, Math.round(d.h * s))), x = c.getContext('2d');
     if (d.bg) { x.fillStyle = d.bg; x.fillRect(0, 0, c.width, c.height); }
@@ -4772,7 +4859,7 @@ async function saveFile(name, blob, what) {
   openSheet(`<h2>${esc(what)} ready</h2>
     ${isImg ? `<img class="exportImg" alt="Preview" src="${url}">` : isVid ? `<video class="exportImg" src="${url}" controls playsinline></video>` : ''}
     <p class="note">${esc(name)} · ${blob.size < 1048576 ? Math.max(1, Math.round(blob.size / 1024)) + ' KB' : (blob.size / 1048576).toFixed(1) + ' MB'}${ios ? `<br>Tap <b>Save</b>, then <b>${isVid ? 'Save Video' : isImg ? 'Save Image' : 'Save to Files'}</b>${isVid || isImg ? ' (Photos) or <b>Save to Files</b>' : ''}.` : IS_IOS ? '<br>If nothing happens, tap Open, then the share button in the corner to save it.' : ''}</p>
-    <div class="row">${ios ? `<button class="btn pri" id="svShare">${icon('save')}Save</button>` : ''}${IN_CLAUDE ? '' : `<a class="btn${ios ? '' : ' pri'}" href="${url}" download="${esc(name)}">${icon('download')}${ios ? 'Download' : 'Save to tablet'}</a>`}${canShare && !ios ? `<button class="btn" id="svShare">${icon('share')}Share…</button>` : ''}${IS_IOS && !IN_CLAUDE ? `<a class="btn" href="${url}" target="_blank" rel="noopener">Open</a>` : ''}<button class="btn" data-close>Done</button></div>`, s => {
+    <div class="row">${ios ? `<button class="btn pri" id="svShare">${icon('save')}Save</button>` : canShare ? `<button class="btn" id="svShare">${icon('share')}Share</button>` : ''}${IN_CLAUDE ? '' : `<a class="btn${ios ? '' : ' pri'}" href="${url}" download="${esc(name)}">${icon('download')}${ios ? 'Download' : 'Save to tablet'}</a>`}${canShare && !ios ? `<button class="btn" id="svShare">${icon('share')}Share…</button>` : ''}${IS_IOS && !IN_CLAUDE ? `<a class="btn" href="${url}" target="_blank" rel="noopener">Open</a>` : ''}<button class="btn" data-close>Done</button></div>`, s => {
     const b = s.querySelector('#svShare'); if (b) b.addEventListener('click', () => navigator.share({ files: [file], title: name }).catch(() => {}));
   });
 }
@@ -6882,6 +6969,7 @@ const Mirror = {
     if (!quiet) store.set('mirOn', this.on);
     if (this.on) { this.layout(); this.key = ''; this.fit(); this.tick(true); }
     else { this.src = null; this.key = ''; }
+    TL.mirSync();
   },
 
   layout() {
@@ -7005,6 +7093,7 @@ const Mirror = {
     x.shadowColor = 'rgba(0,0,0,.18)'; x.shadowBlur = 8; x.fillStyle = '#fff'; x.fillRect(-d.w / 2, -d.h / 2, d.w, d.h); x.shadowBlur = 0; x.shadowColor = 'transparent';
     x.imageSmoothingEnabled = true; x.imageSmoothingQuality = this.k / this.srcS > 1.5 ? 'low' : 'high';
     x.drawImage(this.src, -d.w / 2, -d.h / 2, d.w, d.h);
+    TL.mirSync();
   }
 };
 
@@ -7040,7 +7129,7 @@ const TL = {
   snapshot() {
     const d = this.doc; if (!d) return;
     this.push(Object.assign({ k: 'init', w: d.w, h: d.h, c: d.layers.map(L => this.content(L)) }, this.metaOf(d)));
-    this.baseline(); this.dirty = false;
+    this.baseline(); this.dirty = false; this.mirSig = ''; setTimeout(() => this.mirSync(), 0);
   },
   sync() {
     const d = Pad.doc; if (!this.enabled || !d || d !== this.doc) return;
@@ -7147,6 +7236,20 @@ const TL = {
     });
   },
 
+  mirState() {
+    const M = Mirror; if (!M.on || !M.box || !M.cv || !M.cv.width) return { on: 0 };
+    const A = app.getBoundingClientRect(), AW = A.width || 1, AH = A.height || 1, cr = M.cv.getBoundingClientRect(), W = M.cv.width;
+    const r = v => Math.round(v * 1e4) / 1e4, q = v => Math.round(v * 1e7) / 1e7;
+    return { on: 1, ar: r(AH / AW), bx: r(M.box.x / AW), by: r(M.box.y / AH), bw: r(M.box.w / AW), bh: r(M.box.h / AH), hh: r(Math.max(0, M.box.h - cr.height) / AH),
+      ax: M.axis, z: q(M.k / W), px: q(M.px / W), py: q(M.py / W), wc: WS.color };
+  },
+  mirSync() {
+    if (!this.enabled || !this.doc || Pad.doc !== this.doc) return;
+    const t = now(); if (t - (this.mirT || 0) < 150) { clearTimeout(this.mirTm); this.mirTm = setTimeout(() => this.mirSync(), 160); return; }
+    const s = this.mirState(), sig = JSON.stringify(s); if (sig === this.mirSig) return;
+    this.mirT = t; this.mirSig = sig; this.push(Object.assign({ k: 'mir' }, s));
+  },
+
   busy: false,
   async exportDialog(len, view, ui = true, id = this.id, name = Pad.docName) {
     if (this.busy) return;
@@ -7188,7 +7291,7 @@ const TL = {
     const strip = ui ? new ActionStrip(OW, OH, events) : null;
     const W = events.map(e => e.k === 'st' ? clamp((e.s.p.length / 3) / 30, 0.4, 4) : e.k === 'lc' || e.k === 'pop' ? 0.5 : e.k === 'meta' ? 0.15 : e.k === 'ui' && strip ? (e.a === 'brush' || e.a === 'eraser' ? 0.15 : 0.35) : 0);
     const sumW = W.reduce((a, b) => a + b, 0) || 1, per = main / sumW;
-    const writer = await VideoOut.open(OW, OH, fps);
+    const writer = await VideoOut.open(OW, OH, fps), mirTl = !!SettingsPanel.mirTl;
     let ei = 0, acc = 0, cam = null;
     try {
       for (let f = 0; f < total; f++) {
@@ -7209,6 +7312,7 @@ const TL = {
         cam = !cam ? target : lerpRect(cam, target, f >= main ? 0.12 : 0.09);
         R.draw(ox, OW, OH, cam, partial);
         if (strip) strip.draw(ox, f, R, partial, f >= main);
+        if (mirTl) R.drawMirror(ox, OW, OH, partial);
         await writer.frame(out, f);
         if (f % 10 === 0 && progress((f + 1) / total, 'Drawing frame ' + (f + 1) + ' of ' + total + '…')) { await writer.abort(); return null; }
       }
@@ -7329,6 +7433,7 @@ class Replay {
   meta(e) { this.order = e.L.map(x => x.id); if (e.a != null) this.active = e.a; for (const x of e.L) { const L = this.layer(x.id); L.vis = !!x.v; L.op = x.o / 100; L.bm = blendOk(x.bm) ? x.bm : 'normal'; L.clip = !!x.cl; if (x.n) L.name = x.n; }
     this.fancy = this.list().some(L => L.bm !== 'normal' || L.clip); for (const id of [...this.layers.keys()]) if (!this.order.includes(id)) this.layers.delete(id); this.bg = e.bg; }
   async apply(e) {
+    if (e.k === 'mir') { this.mir = e; return; }
     this.ver = (this.ver || 0) + 1;
     if (e.l != null && this.layers.get(e.l)) this.layers.get(e.l).cver++;
     switch (e.k) {
@@ -7415,6 +7520,41 @@ class Replay {
     }
     if (this.hasB) x.drawImage(this.flatB, 0, 0);
   }
+
+  drawMirror(x, OW, OH, partial) {
+    const m = this.mir; if (!m || !m.on || !this.flatA) return;
+    const s = Math.min(OW, OH / m.ar), w = m.bw * s, h = m.bh * m.ar * s, hd = Math.min(h * 0.4, m.hh * m.ar * s);
+    let bx = (m.bx + m.bw / 2 > 0.5) ? OW - (1 - m.bx - m.bw) * s - w : m.bx * s;
+    let by = (m.by + m.bh / 2 > 0.5) ? OH - (1 - m.by - m.bh) * m.ar * s - h : m.by * m.ar * s;
+    bx = clamp(bx, 4, OW - w - 4); by = clamp(by, 4, OH - h - 4);
+    const R = Math.min(16 * s / 1000 * 1.6, w / 8), cw = w, ch = h - hd, cx = bx, cy = by + hd;
+    x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+    x.shadowColor = 'rgba(36,30,24,.22)'; x.shadowBlur = Math.max(6, s * 0.012); x.fillStyle = '#ffffff';
+    x.beginPath(); x.roundRect(bx, by, w, h, R); x.fill(); x.shadowColor = 'transparent';
+    if (hd > 6) {
+      x.fillStyle = '#2a2d31'; x.font = '600 ' + Math.round(hd * 0.42) + 'px system-ui, -apple-system, sans-serif'; x.textBaseline = 'middle';
+      x.fillText('Mirror', bx + hd * 0.45, by + hd / 2);
+    }
+    x.beginPath(); x.roundRect(cx, cy, cw, ch, [0, 0, R, R]); x.clip();
+    x.fillStyle = m.wc || SURROUND; x.fillRect(cx, cy, cw, ch);
+    const fx = m.ax === 'v' ? 1 : -1, fy = m.ax === 'v' ? -1 : 1, kk = m.z * cw;
+    x.setTransform(kk * fx, 0, 0, kk * fy, cx + cw / 2 + m.px * cw, cy + ch / 2 + m.py * cw);
+    x.translate(-this.w / 2, -this.h / 2);
+    x.save(); x.shadowColor = 'rgba(0,0,0,.18)'; x.shadowBlur = 8; x.fillStyle = this.bg || '#ffffff'; x.fillRect(0, 0, this.w, this.h); x.restore();
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'medium';
+    x.drawImage(this.flatA, 0, 0);
+    if (partial) {
+      const ev = partial.ev; if (!ev._st) ev._st = decStroke(ev.s);
+      const st = ev._st, L = this.layers.get(ev.l);
+      if (st.t !== 1 && L && L.vis && L.op > 0) {
+        const n = st.q.length >> 1, mm = Math.max(1, Math.ceil(n * partial.frac));
+        if (mm >= 2) { x.save(); x.beginPath(); x.rect(0, 0, this.w, this.h); x.clip(); x.globalAlpha = L.op; drawStroke(x, Object.assign({}, st, { q: st.q.subarray ? st.q.subarray(0, mm * 2) : st.q.slice(0, mm * 2), f: st.f ? st.f.slice(0, mm) : null, to: 0 })); x.restore(); }
+      }
+    }
+    if (this.hasB) x.drawImage(this.flatB, 0, 0);
+    x.restore();
+  }
+
   flatten(pl, exact) {
     const mk = c => { if (!c || c.width !== this.w || c.height !== this.h) c = mkCanvas(this.w, this.h); const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, this.w, this.h); return c; };
     this.flatA = mk(this.flatA); const a = this.flatA.getContext('2d');
@@ -7557,7 +7697,7 @@ Pad.init(); BrushImg.init(); WS.set(); UI.init(); Pad.bindUI(); Gallery.bind(); 
 
   try { if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) navigator.storage.persist().catch(() => {}); } catch (e) {}
 })();
-window.__lineup = { PerfWatch, Previews, QR, BrushImg, TilePatch, drawStage, FX, BlendBrush, Adjust, Fill, Picker, BlurBrush, setDotGap: v => { DOT_GAP = v; }, drawStroke, decStroke, encStroke, VideoOut, Mirror, WS, Crash, Backup, SettingsPanel, Pad, UI, XF, Wave, TL, Gallery, Shapes, ShapeCore, Brushes, LayersPanel, ColorPanel, BrushPanel, Exporter, MiniMP4, Replay, drawQuad, contentBox, idb };
+window.__lineup = { PerfWatch, Previews, QR, BrushImg, TilePatch, drawStage, FX, BlendBrush, Adjust, Fill, Picker, BlurBrush, setDotGap: v => { DOT_GAP = v; }, drawStroke, decStroke, encStroke, VideoOut, Mirror, WS, Crash, Backup, SettingsPanel, Replay, Pad, UI, XF, Wave, TL, Gallery, Shapes, ShapeCore, Brushes, LayersPanel, ColorPanel, BrushPanel, Exporter, MiniMP4, Replay, drawQuad, contentBox, idb };
 
 })();
 </script>
