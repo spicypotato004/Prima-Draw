@@ -1,0 +1,41 @@
+{
+  "name": "Prima Draw",
+  "short_name": "Prima Draw",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "description": "A simple, lightweight drawing app for tablets.",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "any",
+  "background_color": "#e7e5e1",
+  "theme_color": "#e7e5e1",
+  "categories": [
+    "art",
+    "graphics",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
