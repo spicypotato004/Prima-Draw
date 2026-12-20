@@ -4046,6 +4046,12 @@ const UI = {
 
   layoutTop() {
     const A = app.getBoundingClientRect(), L = $('#topL'), T = $('#topT'), R = $('#topR');
+    if (!this.barWatch && window.ResizeObserver) { // arrange the bars again whenever the screen or a bar changes size
+      let q = 0; const again = () => { if (!q) q = requestAnimationFrame(() => { q = 0; this.layoutTop(); }); };
+      this.barWatch = new ResizeObserver(again); for (const e of [app, L, T, R]) this.barWatch.observe(e);
+      window.addEventListener('orientationchange', () => { for (const ms of [60, 350, 900]) setTimeout(again, ms); });
+    }
+    if (!A.width || !R.offsetWidth) return; // not on screen yet
 
     const phone = A.width < 520, g = $('#bGallery');
     app.classList.toggle('phone', phone);
