@@ -5944,6 +5944,50 @@ async function saveFile(name, blob, what) {
     const b = s.querySelector('#svShare'); if (b) b.addEventListener('click', () => navigator.share({ files: [file], title: name }).catch(() => {}));
   });
 }
+/* ---------- "Update available" from Google Play (Android app only; does nothing on the web or iPad) ---------- */
+const AppUpdates = {
+  P: null, last: 0, busy: false, listening: false,
+  plugin() {
+    const Cap = window.Capacitor;
+    if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform() || (Cap.getPlatform && Cap.getPlatform() !== 'android')) return null;
+    try { return (Cap.Plugins && Cap.Plugins.AppUpdate) || (Cap.registerPlugin ? Cap.registerPlugin('AppUpdate') : null); } catch (e) { return null; }
+  },
+  async check() {
+    if (this.busy || Date.now() - this.last < 6 * 3600e3) return; // once when the app opens, then at most every 6 hours
+    const P = this.P || (this.P = this.plugin()); if (!P) return;
+    this.busy = true; this.last = Date.now();
+    try {
+      const info = await P.getAppUpdateInfo();
+      if (info.installStatus === 11) { this.downloaded(); return; } // downloaded earlier, not installed yet
+      if (info.updateAvailability !== 2) return;
+      const v = String(info.availableVersionCode || ''), skip = store.get('updSkip', null);
+      if (skip && skip.v === v && Date.now() - skip.t < 24 * 3600e3) return; // "Later" waits a day for the same version
+      openSheet(`<h2>Update available</h2><p class="note">A new version of ${esc(APP_NAME)} is ready on Google Play.</p><div class="row"><button class="btn pri" id="upGo">Update</button><button class="btn" id="upLater" data-close>Later</button></div>`, sh => {
+        sh.querySelector('#upLater').addEventListener('click', () => store.set('updSkip', { v, t: Date.now() }));
+        sh.querySelector('#upGo').addEventListener('click', () => { closeSheet(); this.start(info); });
+      });
+    } catch (e) { /* not installed from Google Play, or no connection */ }
+    finally { this.busy = false; }
+  },
+  async start(info) {
+    const P = this.P;
+    try {
+      if (info.flexibleUpdateAllowed) {
+        if (!this.listening) { this.listening = true; P.addListener('onFlexibleUpdateStateChange', st => { if (st && st.installStatus === 11) this.downloaded(); }); }
+        toast('Downloading the update. You can keep drawing.');
+        await P.startFlexibleUpdate();
+      } else if (info.immediateUpdateAllowed) {
+        if (Pad.doc) await Pad.saveNow(true);
+        await P.performImmediateUpdate();
+      } else await P.openAppStore();
+    } catch (e) { try { await P.openAppStore(); } catch (er) {} }
+  },
+  downloaded() {
+    openSheet(`<h2>Update ready</h2><p class="note">Restart ${esc(APP_NAME)} to finish updating. Your drawing is saved first.</p><div class="row"><button class="btn pri" id="upNow">Restart</button><button class="btn" data-close>Later</button></div>`, sh => {
+      sh.querySelector('#upNow').addEventListener('click', async () => { closeSheet(); if (Pad.doc) { try { await Pad.saveNow(true); } catch (e) {} } try { await this.P.completeFlexibleUpdate(); } catch (e) {} });
+    });
+  }
+};
 function helpSheet() {
   openSheet(`<h2>Gestures and tips</h2>
     <ul class="tips">
@@ -9445,6 +9489,8 @@ class MiniMP4 {
 }
 
 Pad.init(); BrushImg.init(); WS.set(); Theme.apply(); if (Theme.mq && Theme.mq.addEventListener) Theme.mq.addEventListener('change', () => Theme.apply()); UI.init(); Pad.bindUI(); Gallery.bind(); Mirror.bind(); Ref.bind(); Ruler.bind(); TextTool.bind(); Swap.wipe();
+setTimeout(() => AppUpdates.check(), 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') AppUpdates.check(); });
 (async () => {
   Crash.init(); await Gallery.list(); await Gallery.purgeOld(); await Gallery.render();
   requestAnimationFrame(frame);
