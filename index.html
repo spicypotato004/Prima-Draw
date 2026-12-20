@@ -1224,9 +1224,15 @@ class Touches {
   constructor() { this.p = new Map(); this.start = new Map(); this.maxN = 0; this.t0 = 0; this.moved = 0; }
   get n() { return this.p.size; }
   down(id, x, y) { if (!this.p.size) { this.maxN = 0; this.t0 = now(); this.moved = 0; } this.p.set(id, [x, y]); this.start.set(id, [x, y]); this.maxN = Math.max(this.maxN, this.p.size); }
+  // with three or more touches (a resting palm or knuckle on an iPad), the two that travel most are the pinch
+  pair(all) {
+    const go = i => { const p = this.p.get(i), s = this.start.get(i); return Math.hypot(p[0] - s[0], p[1] - s[1]); };
+    return all.map((i, k) => [i, go(i), k]).sort((u, v) => v[1] - u[1] || v[2] - u[2]).slice(0, 2).map(u => u[0]);
+  }
   move(id, x, y) {
     if (!this.p.has(id)) return null;
-    const ids = [...this.p.keys()];
+    const all = [...this.p.keys()], ids = all.length > 2 ? this.pair(all) : all;
+    if (!ids.includes(id)) { this.p.set(id, [x, y]); const c = this.p.get(ids[0]); return { a: c, b: c, ds: 1, dr: 0, n: all.length }; } // a resting touch doesn't move the canvas
     const A = ids.map(i => this.p.get(i));
     this.p.set(id, [x, y]);
     const B = ids.map(i => this.p.get(i));
@@ -3519,6 +3525,7 @@ const Pad = {
   onMove(e) {
 
     if (e.pointerType === 'pen' && (e.buttons || e.pressure > 0)) this.lastPen = now();
+    if (Adjust.first && Adjust.first.id === e.pointerId) Adjust.first.p = stagePt(e); // where the finger is now, in case a second finger turns it into a pinch
     if (Adjust.mode && Adjust.onMove(e)) return;
     if (Ruler.onMove(e)) return;
     if (Shapes.drag && e.pointerId === Shapes.drag.pid) { Shapes.onMove(e); return; }
