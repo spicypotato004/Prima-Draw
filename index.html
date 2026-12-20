@@ -1221,9 +1221,9 @@ class View {
 }
 
 class Touches {
-  constructor() { this.p = new Map(); this.start = new Map(); this.maxN = 0; this.t0 = 0; this.moved = 0; }
+  constructor() { this.p = new Map(); this.start = new Map(); this.seen = new Map(); this.maxN = 0; this.t0 = 0; this.moved = 0; }
   get n() { return this.p.size; }
-  down(id, x, y) { if (!this.p.size) { this.maxN = 0; this.t0 = now(); this.moved = 0; } this.p.set(id, [x, y]); this.start.set(id, [x, y]); this.maxN = Math.max(this.maxN, this.p.size); }
+  down(id, x, y) { if (!this.p.size) { this.maxN = 0; this.t0 = now(); this.moved = 0; } this.p.set(id, [x, y]); this.start.set(id, [x, y]); this.seen.set(id, now()); this.maxN = Math.max(this.maxN, this.p.size); }
   // with three or more touches (a resting palm or knuckle on an iPad), the two that travel most are the pinch
   pair(all) {
     const go = i => { const p = this.p.get(i), s = this.start.get(i); return Math.hypot(p[0] - s[0], p[1] - s[1]); };
@@ -1231,6 +1231,7 @@ class Touches {
   }
   move(id, x, y) {
     if (!this.p.has(id)) return null;
+    this.seen.set(id, now());
     const all = [...this.p.keys()], ids = all.length > 2 ? this.pair(all) : all;
     if (!ids.includes(id)) { this.p.set(id, [x, y]); const c = this.p.get(ids[0]); return { a: c, b: c, ds: 1, dr: 0, n: all.length }; } // a resting touch doesn't move the canvas
     const A = ids.map(i => this.p.get(i));
@@ -1246,7 +1247,10 @@ class Touches {
     }
     return { a, b, ds, dr, n: ids.length };
   }
-  up(id) { this.p.delete(id); this.start.delete(id); }
+  up(id) { this.p.delete(id); this.start.delete(id); this.seen.delete(id); }
+  clear() { this.p.clear(); this.start.clear(); this.seen.clear(); }
+  // more touches here than fingers on the screen: the ones heard from longest ago were lost
+  trim(real) { while (this.p.size > real) { let old = null, t = Infinity; for (const [i, s] of this.seen) if (s < t) { t = s; old = i; } if (old == null) break; this.up(old); } }
   tap() { return this.p.size === 0 && now() - this.t0 < 320 && this.moved < 18 ? this.maxN : 0; }
 }
 
@@ -1466,6 +1470,13 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEv
 document.addEventListener('dblclick', e => { if (e.target === stage) e.preventDefault(); }, { passive: false });
 stage.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener('pointerdown', () => keepAwake(), true);
+// iPadOS sometimes never reports a finger lifting (a system gesture, a notification, switching apps).
+// Once no finger is on the screen at all, forget every touch, so a lost one can't upset the next pinch.
+function forgetTouches() { if (!Pad.touches) return; Pad.touches.clear(); Pad.ignoredTouches.clear(); }
+for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, e => { if (!e.touches || e.touches.length === 0) forgetTouches(); }, { capture: true, passive: true });
+document.addEventListener('touchstart', e => { if (Pad.touches && e.touches) Pad.touches.trim(e.touches.length); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') forgetTouches(); });
+window.addEventListener('blur', forgetTouches);
 function stagePt(e) { return [e.clientX - stageRect.left, e.clientY - stageRect.top]; }
 
 let CHECKER = null;
