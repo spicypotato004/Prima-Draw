@@ -3803,7 +3803,14 @@ const Pad = {
 
   scheduleSave() { this.unsaved = true; if (!this.unsavedT) this.unsavedT = now(); clearTimeout(this.saveT); this.saveT = setTimeout(() => this.saveNow(), 1500); },
   saving: false, unsaved: false, unsavedT: 0,
+  // leaving a drawing while it is being saved: wait for that save, then save again with the newest strokes
   async saveNow(force) {
+    if (force) while (this.saving && this._saveP) await this._saveP;
+    if (this.saving) { this.scheduleSave(); return; }
+    const p = this._saveP = this.save1(force).catch(e => { console.error(e); });
+    await p;
+  },
+  async save1(force) {
     clearTimeout(this.saveT);
     const d = this.doc, id = this.docId; if (!d || !id) return;
     const overdue = this.unsavedT && now() - this.unsavedT > 15000;
